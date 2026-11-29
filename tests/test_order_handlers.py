@@ -56,7 +56,6 @@ class TestOrderHandlers(unittest.TestCase):
     def setUp(self) -> None:
         self.messenger = FakeMessenger()
         self.storage = FakeStorage()
-
         self.user_id = 200
         self.chat_id = 100
 
@@ -88,7 +87,6 @@ class TestOrderHandlers(unittest.TestCase):
                 "answerCallbackQuery",
             ],
         )
-
         self.messenger.calls.clear()
 
     def test_start_order_resets_previous_order(self) -> None:
@@ -120,8 +118,7 @@ class TestOrderHandlers(unittest.TestCase):
         )
 
     def test_complete_order(self) -> None:
-        # Шаг 1. Выбор пиццы.
-        pizza_callback = self.create_callback("pizza:margherita")
+        pizza_callback = self.create_callback("margherita")
 
         handle_pizza_selection(
             pizza_callback,
@@ -135,8 +132,7 @@ class TestOrderHandlers(unittest.TestCase):
         )
         self.assert_three_api_calls()
 
-        # Шаг 2. Выбор размера.
-        size_callback = self.create_callback("size:medium", 2)
+        size_callback = self.create_callback("medium", 2)
 
         handle_size_selection(
             size_callback,
@@ -153,8 +149,7 @@ class TestOrderHandlers(unittest.TestCase):
         )
         self.assert_three_api_calls()
 
-        # Шаг 3. Выбор напитка.
-        drink_callback = self.create_callback("drink:none", 3)
+        drink_callback = self.create_callback("none", 3)
 
         handle_drink_selection(
             drink_callback,
@@ -162,10 +157,8 @@ class TestOrderHandlers(unittest.TestCase):
             self.storage,
         )
 
-        # После оформления заказ должен удалиться из хранилища.
         self.assertIsNone(self.storage.get_order(self.user_id))
 
-        # Проверяем итоговое сообщение.
         final_message = self.messenger.sent_messages[-1]["text"]
 
         self.assertIn("Ваш заказ оформлен!", final_message)
@@ -176,7 +169,7 @@ class TestOrderHandlers(unittest.TestCase):
         self.assert_three_api_calls()
 
     def test_unknown_pizza_callback(self) -> None:
-        callback = self.create_callback("pizza:unknown")
+        callback = self.create_callback("unknown")
 
         handle_unknown_callback(
             callback,
@@ -194,7 +187,7 @@ class TestOrderHandlers(unittest.TestCase):
         )
 
     def test_size_selection_without_pizza(self) -> None:
-        callback = self.create_callback("size:medium")
+        callback = self.create_callback("medium")
 
         handle_size_selection(
             callback,
@@ -202,7 +195,6 @@ class TestOrderHandlers(unittest.TestCase):
             self.storage,
         )
 
-        # Нельзя выбрать размер до выбора пиццы.
         self.assertIsNone(self.storage.get_order(self.user_id))
         self.assertEqual(self.messenger.calls, [])
 
@@ -212,7 +204,7 @@ class TestOrderHandlers(unittest.TestCase):
             {"pizza": "margherita"},
         )
 
-        callback = self.create_callback("drink:cola")
+        callback = self.create_callback("cola")
 
         handle_drink_selection(
             callback,
@@ -220,7 +212,6 @@ class TestOrderHandlers(unittest.TestCase):
             self.storage,
         )
 
-        # Нельзя выбрать напиток до выбора размера.
         self.assertEqual(
             self.storage.get_order(self.user_id),
             {"pizza": "margherita"},
