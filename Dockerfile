@@ -9,4 +9,8 @@ RUN pip install --no-cache-dir python-dotenv
 
 COPY bot ./bot
 
+RUN mkdir -p /app/data
+
+VOLUME ["/app/data"]
+
 CMD ["python", "-m", "bot"]
