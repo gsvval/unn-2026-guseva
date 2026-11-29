@@ -9,7 +9,7 @@ def create_pizza_keyboard() -> dict[str, Any]:
             [
                 {
                     "text": name,
-                    "callback_data": f"pizza:{code}",
+                    "callback_data": code,
                 }
             ]
             for code, name in PIZZAS.items()
@@ -23,7 +23,7 @@ def create_size_keyboard() -> dict[str, Any]:
             [
                 {
                     "text": name,
-                    "callback_data": f"size:{code}",
+                    "callback_data": code,
                 }
             ]
             for code, name in SIZES.items()
@@ -37,7 +37,7 @@ def create_drink_keyboard() -> dict[str, Any]:
             [
                 {
                     "text": name,
-                    "callback_data": f"drink:{code}",
+                    "callback_data": code,
                 }
             ]
             for code, name in DRINKS.items()

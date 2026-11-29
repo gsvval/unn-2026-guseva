@@ -136,7 +136,7 @@ def handle_pizza_selection(
 ) -> None:
     data = callback.get("data")
 
-    if not isinstance(data, str) or not data.startswith("pizza:"):
+    if not isinstance(data, str) or data not in PIZZAS:
         return
 
     callback_info = _get_callback_data(callback)
@@ -145,10 +145,7 @@ def handle_pizza_selection(
         return
 
     callback_id, chat_id, message_id, user_id = callback_info
-    pizza_code = data.removeprefix("pizza:")
-
-    if pizza_code not in PIZZAS:
-        return
+    pizza_code = data
 
     order = storage.get_order(user_id) or {}
     order["pizza"] = pizza_code
@@ -161,7 +158,7 @@ def handle_pizza_selection(
         callback_id=callback_id,
         chat_id=chat_id,
         message_id=message_id,
-        text=(f"Вы выбрали: {PIZZAS[pizza_code]}\nТеперь выберите размер:"),
+        text=f"Вы выбрали: {PIZZAS[pizza_code]}\nТеперь выберите размер:",
         messenger=messenger,
         reply_markup=create_size_keyboard(),
     )
@@ -174,7 +171,7 @@ def handle_size_selection(
 ) -> None:
     data = callback.get("data")
 
-    if not isinstance(data, str) or not data.startswith("size:"):
+    if not isinstance(data, str) or data not in SIZES:
         return
 
     callback_info = _get_callback_data(callback)
@@ -183,10 +180,7 @@ def handle_size_selection(
         return
 
     callback_id, chat_id, message_id, user_id = callback_info
-    size_code = data.removeprefix("size:")
-
-    if size_code not in SIZES:
-        return
+    size_code = data
 
     order = storage.get_order(user_id)
 
@@ -202,7 +196,7 @@ def handle_size_selection(
         callback_id=callback_id,
         chat_id=chat_id,
         message_id=message_id,
-        text=(f"Размер: {SIZES[size_code]}\nТеперь выберите напиток:"),
+        text=f"Размер: {SIZES[size_code]}\nТеперь выберите напиток:",
         messenger=messenger,
         reply_markup=create_drink_keyboard(),
     )
@@ -215,7 +209,7 @@ def handle_drink_selection(
 ) -> None:
     data = callback.get("data")
 
-    if not isinstance(data, str) or not data.startswith("drink:"):
+    if not isinstance(data, str) or data not in DRINKS:
         return
 
     callback_info = _get_callback_data(callback)
@@ -224,10 +218,7 @@ def handle_drink_selection(
         return
 
     callback_id, chat_id, message_id, user_id = callback_info
-    drink_code = data.removeprefix("drink:")
-
-    if drink_code not in DRINKS:
-        return
+    drink_code = data
 
     order = storage.get_order(user_id)
 
@@ -241,8 +232,11 @@ def handle_drink_selection(
     order["drink"] = drink_code
     storage.save_order(user_id, order)
 
-    pizza_name = PIZZAS[order["pizza"]]
-    size_name = SIZES[order["size"]]
+    pizza_code = order["pizza"]
+    size_code = order["size"]
+
+    pizza_name = PIZZAS[pizza_code]
+    size_name = SIZES[size_code]
     drink_name = DRINKS[drink_code]
 
     _replace_callback_message(
@@ -251,9 +245,9 @@ def handle_drink_selection(
         message_id=message_id,
         text=(
             "Ваш заказ оформлен!\n\n"
-            f"Пицца: {pizza_name}\n"
-            f"Размер: {size_name}\n"
-            f"Напиток: {drink_name}"
+            f"Пицца: {pizza_code} — {pizza_name}\n"
+            f"Размер: {size_code} — {size_name}\n"
+            f"Напиток: {drink_code} — {drink_name}"
         ),
         messenger=messenger,
     )
@@ -287,20 +281,14 @@ def handle_unknown_callback(
 
     order = storage.get_order(user_id)
 
-    if data.startswith("pizza:"):
-        if data.removeprefix("pizza:") in PIZZAS:
-            return
+    if data in PIZZAS:
+        return
 
-    elif data.startswith("size:"):
-        if (
-            data.removeprefix("size:") in SIZES
-            and order is not None
-            and order.get("pizza") in PIZZAS
-        ):
-            return
+    if data in SIZES and order is not None and order.get("pizza") in PIZZAS:
+        return
 
-    elif data.startswith("drink:") and (
-        data.removeprefix("drink:") in DRINKS
+    if (
+        data in DRINKS
         and order is not None
         and order.get("pizza") in PIZZAS
         and order.get("size") in SIZES
@@ -311,6 +299,6 @@ def handle_unknown_callback(
         callback_id=callback_id,
         chat_id=chat_id,
         message_id=message_id,
-        text=("Не удалось обработать выбор. Начните заказ заново командой /start."),
+        text="Не удалось обработать выбор. Начните заказ заново командой /start.",
         messenger=messenger,
     )
