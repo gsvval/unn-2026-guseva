@@ -45,14 +45,12 @@ class TestLongPolling(unittest.TestCase):
 
     def test_polling_parameters(self) -> None:
         self.messenger.get_updates.return_value = []
-
         poll_once(self.dispatcher, self.messenger, 5)
-
         self.messenger.get_updates.assert_called_once_with(
             offset=5,
             limit=10,
             timeout=30,
-            allowed_updates=["message"],
+            allowed_updates=["message", "callback_query"],
         )
 
 
