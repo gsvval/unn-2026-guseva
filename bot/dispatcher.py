@@ -1,10 +1,11 @@
 from collections.abc import Callable
 from typing import Any
 
+from bot.handlers.handler import Handler, HandlerStatus
 from bot.messenger import Messenger
 from bot.storage.storage import OrderStorage
 
-UpdateHandler = Callable[[dict[str, Any], Messenger, OrderStorage], None]
+StateResolver = Callable[[dict[str, Any], OrderStorage], str | None]
 
 
 class Dispatcher:
@@ -12,28 +13,29 @@ class Dispatcher:
         self,
         messenger: Messenger,
         storage: OrderStorage,
+        state_resolver: StateResolver,
     ) -> None:
-        self.messenger = messenger
-        self.storage = storage
-        self.message_handlers: list[UpdateHandler] = []
-        self.callback_handlers: list[UpdateHandler] = []
+        self._messenger = messenger
+        self._storage = storage
+        self._state_resolver = state_resolver
+        self._handlers: list[Handler] = []
 
-    def add_message_handler(self, handler: UpdateHandler) -> None:
-        self.message_handlers.append(handler)
-
-    def add_callback_handler(self, handler: UpdateHandler) -> None:
-        self.callback_handlers.append(handler)
+    def add_handler(self, handler: Handler) -> None:
+        self._handlers.append(handler)
 
     def dispatch(self, update: dict[str, Any]) -> None:
-        message = update.get("message")
+        state = self._state_resolver(update, self._storage)
 
-        if isinstance(message, dict):
-            for handler in self.message_handlers:
-                handler(message, self.messenger, self.storage)
-            return
+        for handler in self._handlers:
+            if not handler.can_handle(update, state):
+                continue
 
-        callback_query = update.get("callback_query")
+            status = handler.handle(
+                update,
+                state,
+                self._messenger,
+                self._storage,
+            )
 
-        if isinstance(callback_query, dict):
-            for handler in self.callback_handlers:
-                handler(callback_query, self.messenger, self.storage)
+            if status == HandlerStatus.STOP:
+                break

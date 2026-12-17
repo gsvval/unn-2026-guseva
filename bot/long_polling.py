@@ -18,8 +18,15 @@ def poll_once(dispatcher: Dispatcher, messenger: Messenger, offset: int) -> int:
     )
 
     for update in updates:
+        try:
+            dispatcher.dispatch(update)
+        except Exception:
+            logger.exception(
+                "Failed to process update %s",
+                update["update_id"],
+            )
+
         offset = max(offset, update["update_id"] + 1)
-        dispatcher.dispatch(update)
 
     return offset
 

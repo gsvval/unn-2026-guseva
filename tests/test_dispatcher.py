@@ -1,70 +1,162 @@
 import unittest
+from typing import Any
 from unittest.mock import Mock
 
 from bot.dispatcher import Dispatcher
+from bot.handlers.handler import Handler, HandlerStatus
 from bot.messenger import Messenger
-from bot.storage.sqlite_storage import SQLiteOrderStorage
+from bot.storage.storage import OrderStorage
 
 
 class TestDispatcher(unittest.TestCase):
     def setUp(self) -> None:
         self.messenger = Mock(spec=Messenger)
-        self.storage = SQLiteOrderStorage(":memory:")
-        self.dispatcher = Dispatcher(self.messenger, self.storage)
-        self.message_handler = Mock()
-        self.callback_handler = Mock()
+        self.storage = Mock(spec=OrderStorage)
+        self.state_resolver = Mock(return_value=None)
 
-        self.dispatcher.add_message_handler(self.message_handler)
-        self.dispatcher.add_callback_handler(self.callback_handler)
+        self.dispatcher = Dispatcher(
+            self.messenger,
+            self.storage,
+            self.state_resolver,
+        )
 
-    def test_text_message(self) -> None:
-        message = {
-            "chat": {"id": 123},
-            "text": "Привет",
-        }
-        update = {"update_id": 1, "message": message}
+    def test_matching_handler(self) -> None:
+        handler = Mock(spec=Handler)
+        handler.can_handle.return_value = True
+        handler.handle.return_value = HandlerStatus.STOP
+
+        self.dispatcher.add_handler(handler)
+
+        update = {"message": {"text": "/start"}}
 
         self.dispatcher.dispatch(update)
 
-        self.message_handler.assert_called_once_with(
-            message,
+        handler.can_handle.assert_called_once_with(update, None)
+        handler.handle.assert_called_once_with(
+            update,
+            None,
             self.messenger,
             self.storage,
         )
-        self.callback_handler.assert_not_called()
 
-    def test_callback_query(self) -> None:
-        callback_query = {
-            "id": "callback-123",
-            "from": {"id": 456},
-            "data": "pizza:margherita",
-        }
-        update = {"update_id": 2, "callback_query": callback_query}
+    def test_non_matching_handler(self) -> None:
+        handler = Mock(spec=Handler)
+        handler.can_handle.return_value = False
+
+        self.dispatcher.add_handler(handler)
+
+        update = {"message": {"text": "Привет"}}
 
         self.dispatcher.dispatch(update)
 
-        self.callback_handler.assert_called_once_with(
-            callback_query,
+        handler.can_handle.assert_called_once_with(update, None)
+        handler.handle.assert_not_called()
+
+    def test_stop_status(self) -> None:
+        first_handler = Mock(spec=Handler)
+        second_handler = Mock(spec=Handler)
+
+        first_handler.can_handle.return_value = True
+        first_handler.handle.return_value = HandlerStatus.STOP
+
+        self.dispatcher.add_handler(first_handler)
+        self.dispatcher.add_handler(second_handler)
+
+        update = {"message": {"text": "/start"}}
+
+        self.dispatcher.dispatch(update)
+
+        first_handler.handle.assert_called_once()
+        second_handler.can_handle.assert_not_called()
+        second_handler.handle.assert_not_called()
+
+    def test_continue_status(self) -> None:
+        first_handler = Mock(spec=Handler)
+        second_handler = Mock(spec=Handler)
+
+        first_handler.can_handle.return_value = True
+        first_handler.handle.return_value = HandlerStatus.CONTINUE
+
+        second_handler.can_handle.return_value = True
+        second_handler.handle.return_value = HandlerStatus.STOP
+
+        self.dispatcher.add_handler(first_handler)
+        self.dispatcher.add_handler(second_handler)
+
+        update = {"message": {"text": "/start"}}
+
+        self.dispatcher.dispatch(update)
+
+        first_handler.handle.assert_called_once()
+        second_handler.handle.assert_called_once()
+
+    def test_state_is_passed_to_handler(self) -> None:
+        self.state_resolver.return_value = "pizza_selected"
+
+        handler = Mock(spec=Handler)
+        handler.can_handle.return_value = True
+        handler.handle.return_value = HandlerStatus.STOP
+
+        self.dispatcher.add_handler(handler)
+
+        update = {"callback_query": {"data": "medium"}}
+
+        self.dispatcher.dispatch(update)
+
+        self.state_resolver.assert_called_once_with(
+            update,
+            self.storage,
+        )
+
+        handler.can_handle.assert_called_once_with(
+            update,
+            "pizza_selected",
+        )
+
+        handler.handle.assert_called_once_with(
+            update,
+            "pizza_selected",
             self.messenger,
             self.storage,
         )
-        self.message_handler.assert_not_called()
 
-    def test_update_without_message_or_callback(self) -> None:
-        update = {"update_id": 3}
+    def test_new_event_handler(self) -> None:
+        class EditedMessageHandler(Handler):
+            def can_handle(
+                self,
+                update: dict[str, Any],
+                state: str | None,
+            ) -> bool:
+                return isinstance(update.get("edited_message"), dict)
 
-        self.dispatcher.dispatch(update)
+            def handle(
+                self,
+                update: dict[str, Any],
+                state: str | None,
+                messenger: Messenger,
+                storage: OrderStorage,
+            ) -> HandlerStatus:
+                messenger.send_message(
+                    chat_id=123,
+                    text="Сообщение изменено",
+                )
+                return HandlerStatus.STOP
 
-        self.message_handler.assert_not_called()
-        self.callback_handler.assert_not_called()
+        self.dispatcher.add_handler(EditedMessageHandler())
 
-    def test_empty_message(self) -> None:
-        update = {"update_id": 4, "message": None}
+        self.dispatcher.dispatch(
+            {"edited_message": {"text": "Новое сообщение"}},
+        )
 
-        self.dispatcher.dispatch(update)
+        self.messenger.send_message.assert_called_once_with(
+            chat_id=123,
+            text="Сообщение изменено",
+        )
 
-        self.message_handler.assert_not_called()
-        self.callback_handler.assert_not_called()
+    def test_empty_handler_list(self) -> None:
+        self.dispatcher.dispatch({"update_id": 1})
+
+        self.messenger.send_message.assert_not_called()
 
 
 if __name__ == "__main__":

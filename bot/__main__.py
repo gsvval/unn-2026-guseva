@@ -5,14 +5,16 @@ from dotenv import load_dotenv
 
 from bot.dispatcher import Dispatcher
 from bot.handlers.order import (
-    handle_drink_selection,
-    handle_pizza_selection,
-    handle_size_selection,
-    handle_unknown_callback,
-    handle_unknown_message,
-    start_order,
+    DrinkHandler,
+    PizzaHandler,
+    SizeHandler,
+    StartHandler,
+    UnknownCallbackHandler,
+    UnknownMessageHandler,
+    UnknownUpdateHandler,
 )
 from bot.long_polling import start_long_polling
+from bot.state import resolve_state
 from bot.storage.sqlite_storage import SQLiteOrderStorage
 from bot.telegram_messenger import TelegramMessenger
 
@@ -28,15 +30,19 @@ def main() -> None:
     messenger = TelegramMessenger(token, base_url)
     storage = SQLiteOrderStorage("/app/data/orders.db")
 
-    dispatcher = Dispatcher(messenger, storage)
+    dispatcher = Dispatcher(
+        messenger,
+        storage,
+        resolve_state,
+    )
 
-    dispatcher.add_message_handler(start_order)
-    dispatcher.add_message_handler(handle_unknown_message)
-
-    dispatcher.add_callback_handler(handle_unknown_callback)
-    dispatcher.add_callback_handler(handle_pizza_selection)
-    dispatcher.add_callback_handler(handle_size_selection)
-    dispatcher.add_callback_handler(handle_drink_selection)
+    dispatcher.add_handler(StartHandler())
+    dispatcher.add_handler(PizzaHandler())
+    dispatcher.add_handler(SizeHandler())
+    dispatcher.add_handler(DrinkHandler())
+    dispatcher.add_handler(UnknownMessageHandler())
+    dispatcher.add_handler(UnknownCallbackHandler())
+    dispatcher.add_handler(UnknownUpdateHandler())
 
     print("Bot started. Waiting for messages...")
 
