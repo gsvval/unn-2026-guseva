@@ -53,6 +53,25 @@ class TestLongPolling(unittest.TestCase):
             allowed_updates=["message", "callback_query"],
         )
 
+    def test_dispatch_error_does_not_block_updates(self) -> None:
+        updates = [
+            {"update_id": 10, "message": {"text": "Первое"}},
+            {"update_id": 11, "message": {"text": "Второе"}},
+        ]
+
+        self.messenger.get_updates.return_value = updates
+
+        self.dispatcher.dispatch.side_effect = [
+            RuntimeError("Network error"),
+            None,
+        ]
+
+        with self.assertLogs("bot.long_polling", level="ERROR"):
+            offset = poll_once(self.dispatcher, self.messenger, 0)
+
+        self.assertEqual(offset, 12)
+        self.assertEqual(self.dispatcher.dispatch.call_count, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

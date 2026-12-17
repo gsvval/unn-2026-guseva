@@ -1,5 +1,6 @@
 from typing import Any
 
+from bot.handlers.handler import Handler, HandlerStatus
 from bot.keyboards import (
     create_drink_keyboard,
     create_pizza_keyboard,
@@ -10,71 +11,43 @@ from bot.messenger import Messenger
 from bot.storage.storage import OrderStorage
 
 
-def start_order(
-    message: dict[str, Any],
-    messenger: Messenger,
-    storage: OrderStorage,
-) -> None:
-    if message.get("text") != "/start":
-        return
+def _get_message_data(
+    update: dict[str, Any],
+) -> tuple[int, int] | None:
+    message = update.get("message")
+
+    if not isinstance(message, dict):
+        return None
 
     chat = message.get("chat")
     user = message.get("from")
 
     if not isinstance(chat, dict) or not isinstance(user, dict):
-        return
+        return None
 
     chat_id = chat.get("id")
     user_id = user.get("id")
 
     if not isinstance(chat_id, int) or not isinstance(user_id, int):
-        return
+        return None
 
-    storage.delete_order(user_id)
-
-    messenger.send_message(
-        chat_id=chat_id,
-        text="Выберите пиццу:",
-        reply_markup=create_pizza_keyboard(),
-    )
-
-
-def handle_unknown_message(
-    message: dict[str, Any],
-    messenger: Messenger,
-    storage: OrderStorage,
-) -> None:
-    if message.get("text") == "/start":
-        return
-
-    chat = message.get("chat")
-
-    if not isinstance(chat, dict):
-        return
-
-    chat_id = chat.get("id")
-
-    if not isinstance(chat_id, int):
-        return
-
-    messenger.send_message(
-        chat_id=chat_id,
-        text="Чтобы начать заказ, отправьте команду /start.",
-    )
+    return chat_id, user_id
 
 
 def _get_callback_data(
-    callback: dict[str, Any],
-) -> tuple[str, int, int, int] | None:
-    data = callback.get("data")
+    update: dict[str, Any],
+) -> tuple[str, int, int, int, str] | None:
+    callback = update.get("callback_query")
+
+    if not isinstance(callback, dict):
+        return None
+
     callback_id = callback.get("id")
+    data = callback.get("data")
     message = callback.get("message")
     user = callback.get("from")
 
-    if not isinstance(data, str):
-        return None
-
-    if not isinstance(callback_id, str):
+    if not isinstance(callback_id, str) or not isinstance(data, str):
         return None
 
     if not isinstance(message, dict) or not isinstance(user, dict):
@@ -98,7 +71,7 @@ def _get_callback_data(
     if not isinstance(user_id, int):
         return None
 
-    return callback_id, chat_id, message_id, user_id
+    return callback_id, chat_id, message_id, user_id, data
 
 
 def _replace_callback_message(
@@ -129,176 +102,283 @@ def _replace_callback_message(
     )
 
 
-def handle_pizza_selection(
-    callback: dict[str, Any],
-    messenger: Messenger,
-    storage: OrderStorage,
-) -> None:
-    data = callback.get("data")
+class StartHandler(Handler):
+    def can_handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+    ) -> bool:
+        message = update.get("message")
 
-    if not isinstance(data, str) or data not in PIZZAS:
-        return
+        return (
+            isinstance(message, dict)
+            and message.get("text") == "/start"
+            and _get_message_data(update) is not None
+        )
 
-    callback_info = _get_callback_data(callback)
+    def handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+        messenger: Messenger,
+        storage: OrderStorage,
+    ) -> HandlerStatus:
+        message_data = _get_message_data(update)
 
-    if callback_info is None:
-        return
+        if message_data is None:
+            return HandlerStatus.CONTINUE
 
-    callback_id, chat_id, message_id, user_id = callback_info
-    pizza_code = data
+        chat_id, user_id = message_data
 
-    order = storage.get_order(user_id) or {}
-    order["pizza"] = pizza_code
-    order.pop("size", None)
-    order.pop("drink", None)
+        storage.delete_order(user_id)
 
-    storage.save_order(user_id, order)
+        messenger.send_message(
+            chat_id=chat_id,
+            text="Выберите пиццу:",
+            reply_markup=create_pizza_keyboard(),
+        )
 
-    _replace_callback_message(
-        callback_id=callback_id,
-        chat_id=chat_id,
-        message_id=message_id,
-        text=f"Вы выбрали: {PIZZAS[pizza_code]}\nТеперь выберите размер:",
-        messenger=messenger,
-        reply_markup=create_size_keyboard(),
-    )
-
-
-def handle_size_selection(
-    callback: dict[str, Any],
-    messenger: Messenger,
-    storage: OrderStorage,
-) -> None:
-    data = callback.get("data")
-
-    if not isinstance(data, str) or data not in SIZES:
-        return
-
-    callback_info = _get_callback_data(callback)
-
-    if callback_info is None:
-        return
-
-    callback_id, chat_id, message_id, user_id = callback_info
-    size_code = data
-
-    order = storage.get_order(user_id)
-
-    if order is None or order.get("pizza") not in PIZZAS:
-        return
-
-    order["size"] = size_code
-    order.pop("drink", None)
-
-    storage.save_order(user_id, order)
-
-    _replace_callback_message(
-        callback_id=callback_id,
-        chat_id=chat_id,
-        message_id=message_id,
-        text=f"Размер: {SIZES[size_code]}\nТеперь выберите напиток:",
-        messenger=messenger,
-        reply_markup=create_drink_keyboard(),
-    )
+        return HandlerStatus.STOP
 
 
-def handle_drink_selection(
-    callback: dict[str, Any],
-    messenger: Messenger,
-    storage: OrderStorage,
-) -> None:
-    data = callback.get("data")
+class PizzaHandler(Handler):
+    def can_handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+    ) -> bool:
+        callback = _get_callback_data(update)
 
-    if not isinstance(data, str) or data not in DRINKS:
-        return
+        return callback is not None and callback[4] in PIZZAS
 
-    callback_info = _get_callback_data(callback)
+    def handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+        messenger: Messenger,
+        storage: OrderStorage,
+    ) -> HandlerStatus:
+        callback = _get_callback_data(update)
 
-    if callback_info is None:
-        return
+        if callback is None:
+            return HandlerStatus.CONTINUE
 
-    callback_id, chat_id, message_id, user_id = callback_info
-    drink_code = data
+        callback_id, chat_id, message_id, user_id, pizza_code = callback
 
-    order = storage.get_order(user_id)
+        storage.save_order(
+            user_id,
+            {"pizza": pizza_code},
+        )
 
-    if (
-        order is None
-        or order.get("pizza") not in PIZZAS
-        or order.get("size") not in SIZES
-    ):
-        return
+        _replace_callback_message(
+            callback_id=callback_id,
+            chat_id=chat_id,
+            message_id=message_id,
+            text=f"Вы выбрали: {PIZZAS[pizza_code]}\nТеперь выберите размер:",
+            messenger=messenger,
+            reply_markup=create_size_keyboard(),
+        )
 
-    order["drink"] = drink_code
-    storage.save_order(user_id, order)
-
-    pizza_code = order["pizza"]
-    size_code = order["size"]
-
-    pizza_name = PIZZAS[pizza_code]
-    size_name = SIZES[size_code]
-    drink_name = DRINKS[drink_code]
-
-    _replace_callback_message(
-        callback_id=callback_id,
-        chat_id=chat_id,
-        message_id=message_id,
-        text=(
-            "Ваш заказ оформлен!\n\n"
-            f"Пицца: {pizza_code} — {pizza_name}\n"
-            f"Размер: {size_code} — {size_name}\n"
-            f"Напиток: {drink_code} — {drink_name}"
-        ),
-        messenger=messenger,
-    )
-
-    storage.delete_order(user_id)
+        return HandlerStatus.STOP
 
 
-def handle_unknown_callback(
-    callback: dict[str, Any],
-    messenger: Messenger,
-    storage: OrderStorage,
-) -> None:
-    data = callback.get("data")
+class SizeHandler(Handler):
+    def can_handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+    ) -> bool:
+        callback = _get_callback_data(update)
 
-    if not isinstance(data, str):
-        return
+        return (
+            callback is not None
+            and callback[4] in SIZES
+            and state in ("pizza_selected", "size_selected")
+        )
 
-    callback_info = _get_callback_data(callback)
+    def handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+        messenger: Messenger,
+        storage: OrderStorage,
+    ) -> HandlerStatus:
+        callback = _get_callback_data(update)
 
-    if callback_info is None:
-        callback_id = callback.get("id")
+        if callback is None:
+            return HandlerStatus.CONTINUE
 
-        if isinstance(callback_id, str):
-            messenger.answer_callback_query(
-                callback_query_id=callback_id,
-                text="Не удалось обработать нажатие.",
-            )
-        return
+        callback_id, chat_id, message_id, user_id, size_code = callback
 
-    callback_id, chat_id, message_id, user_id = callback_info
+        order = storage.get_order(user_id)
 
-    order = storage.get_order(user_id)
+        if order is None or order.get("pizza") not in PIZZAS:
+            return HandlerStatus.CONTINUE
 
-    if data in PIZZAS:
-        return
+        order["size"] = size_code
+        order.pop("drink", None)
 
-    if data in SIZES and order is not None and order.get("pizza") in PIZZAS:
-        return
+        storage.save_order(user_id, order)
 
-    if (
-        data in DRINKS
-        and order is not None
-        and order.get("pizza") in PIZZAS
-        and order.get("size") in SIZES
-    ):
-        return
+        _replace_callback_message(
+            callback_id=callback_id,
+            chat_id=chat_id,
+            message_id=message_id,
+            text=f"Размер: {SIZES[size_code]}\nТеперь выберите напиток:",
+            messenger=messenger,
+            reply_markup=create_drink_keyboard(),
+        )
 
-    _replace_callback_message(
-        callback_id=callback_id,
-        chat_id=chat_id,
-        message_id=message_id,
-        text="Не удалось обработать выбор. Начните заказ заново командой /start.",
-        messenger=messenger,
-    )
+        return HandlerStatus.STOP
+
+
+class DrinkHandler(Handler):
+    def can_handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+    ) -> bool:
+        callback = _get_callback_data(update)
+
+        return (
+            callback is not None and callback[4] in DRINKS and state == "size_selected"
+        )
+
+    def handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+        messenger: Messenger,
+        storage: OrderStorage,
+    ) -> HandlerStatus:
+        callback = _get_callback_data(update)
+
+        if callback is None:
+            return HandlerStatus.CONTINUE
+
+        callback_id, chat_id, message_id, user_id, drink_code = callback
+
+        order = storage.get_order(user_id)
+
+        if (
+            order is None
+            or order.get("pizza") not in PIZZAS
+            or order.get("size") not in SIZES
+        ):
+            return HandlerStatus.CONTINUE
+
+        order["drink"] = drink_code
+        storage.save_order(user_id, order)
+
+        pizza_code = order["pizza"]
+        size_code = order["size"]
+
+        pizza_name = PIZZAS[pizza_code]
+        size_name = SIZES[size_code]
+        drink_name = DRINKS[drink_code]
+
+        _replace_callback_message(
+            callback_id=callback_id,
+            chat_id=chat_id,
+            message_id=message_id,
+            text=(
+                "Ваш заказ оформлен!\n\n"
+                f"Пицца: {pizza_code} — {pizza_name}\n"
+                f"Размер: {size_code} — {size_name}\n"
+                f"Напиток: {drink_code} — {drink_name}"
+            ),
+            messenger=messenger,
+        )
+
+        storage.delete_order(user_id)
+
+        return HandlerStatus.STOP
+
+
+class UnknownMessageHandler(Handler):
+    def can_handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+    ) -> bool:
+        message = update.get("message")
+
+        if not isinstance(message, dict):
+            return False
+
+        chat = message.get("chat")
+
+        return isinstance(chat, dict) and isinstance(chat.get("id"), int)
+
+    def handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+        messenger: Messenger,
+        storage: OrderStorage,
+    ) -> HandlerStatus:
+        messenger.send_message(
+            chat_id=update["message"]["chat"]["id"],
+            text="Чтобы начать заказ, отправьте команду /start.",
+        )
+
+        return HandlerStatus.STOP
+
+
+class UnknownCallbackHandler(Handler):
+    def can_handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+    ) -> bool:
+        return isinstance(update.get("callback_query"), dict)
+
+    def handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+        messenger: Messenger,
+        storage: OrderStorage,
+    ) -> HandlerStatus:
+        callback = _get_callback_data(update)
+
+        if callback is None:
+            callback_id = update["callback_query"].get("id")
+
+            if isinstance(callback_id, str):
+                messenger.answer_callback_query(
+                    callback_query_id=callback_id,
+                    text="Не удалось обработать нажатие.",
+                )
+
+            return HandlerStatus.STOP
+
+        callback_id, chat_id, message_id, _, _ = callback
+
+        _replace_callback_message(
+            callback_id=callback_id,
+            chat_id=chat_id,
+            message_id=message_id,
+            text=("Не удалось обработать выбор. Начните заказ заново командой /start."),
+            messenger=messenger,
+        )
+
+        return HandlerStatus.STOP
+
+
+class UnknownUpdateHandler(Handler):
+    def can_handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+    ) -> bool:
+        return True
+
+    def handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+        messenger: Messenger,
+        storage: OrderStorage,
+    ) -> HandlerStatus:
+        return HandlerStatus.STOP

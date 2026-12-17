@@ -1,20 +1,40 @@
 from typing import Any
 
+from bot.handlers.handler import Handler, HandlerStatus
 from bot.messenger import Messenger
+from bot.storage.storage import OrderStorage
 
 
-def echo_handler(message: dict[str, Any], messenger: Messenger) -> None:
-    text = message.get("text")
+class EchoHandler(Handler):
+    def can_handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+    ) -> bool:
+        message = update.get("message")
 
-    if not isinstance(text, str):
-        return
+        if not isinstance(message, dict):
+            return False
 
-    chat = message.get("chat")
-    if not isinstance(chat, dict):
-        return
+        if not isinstance(message.get("text"), str):
+            return False
 
-    chat_id = chat.get("id")
-    if not isinstance(chat_id, int):
-        return
+        chat = message.get("chat")
 
-    messenger.send_message(chat_id=chat_id, text=text)
+        return isinstance(chat, dict) and isinstance(chat.get("id"), int)
+
+    def handle(
+        self,
+        update: dict[str, Any],
+        state: str | None,
+        messenger: Messenger,
+        storage: OrderStorage,
+    ) -> HandlerStatus:
+        message = update["message"]
+
+        messenger.send_message(
+            chat_id=message["chat"]["id"],
+            text=message["text"],
+        )
+
+        return HandlerStatus.STOP
