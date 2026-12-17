@@ -4,15 +4,13 @@ import os
 from dotenv import load_dotenv
 
 from bot.dispatcher import Dispatcher
-from bot.handlers.order import (
-    DrinkHandler,
-    PizzaHandler,
-    SizeHandler,
-    StartHandler,
-    UnknownCallbackHandler,
-    UnknownMessageHandler,
-    UnknownUpdateHandler,
-)
+from bot.handlers.drink import DrinkHandler
+from bot.handlers.pizza import PizzaHandler
+from bot.handlers.size import SizeHandler
+from bot.handlers.start import StartHandler
+from bot.handlers.unknown_callback import UnknownCallbackHandler
+from bot.handlers.unknown_message import UnknownMessageHandler
+from bot.handlers.unknown_update import UnknownUpdateHandler
 from bot.long_polling import start_long_polling
 from bot.state import resolve_state
 from bot.storage.sqlite_storage import SQLiteOrderStorage

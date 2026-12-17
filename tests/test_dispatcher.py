@@ -1,25 +1,10 @@
-import unittest
-from typing import Any
 from unittest.mock import Mock
 
-from bot.dispatcher import Dispatcher
 from bot.handlers.handler import Handler, HandlerStatus
-from bot.messenger import Messenger
-from bot.storage.storage import OrderStorage
+from tests.dispatcher_test_base import DispatcherTestBase
 
 
-class TestDispatcher(unittest.TestCase):
-    def setUp(self) -> None:
-        self.messenger = Mock(spec=Messenger)
-        self.storage = Mock(spec=OrderStorage)
-        self.state_resolver = Mock(return_value=None)
-
-        self.dispatcher = Dispatcher(
-            self.messenger,
-            self.storage,
-            self.state_resolver,
-        )
-
+class TestDispatcher(DispatcherTestBase):
     def test_matching_handler(self) -> None:
         handler = Mock(spec=Handler)
         handler.can_handle.return_value = True
@@ -120,44 +105,7 @@ class TestDispatcher(unittest.TestCase):
             self.storage,
         )
 
-    def test_new_event_handler(self) -> None:
-        class EditedMessageHandler(Handler):
-            def can_handle(
-                self,
-                update: dict[str, Any],
-                state: str | None,
-            ) -> bool:
-                return isinstance(update.get("edited_message"), dict)
-
-            def handle(
-                self,
-                update: dict[str, Any],
-                state: str | None,
-                messenger: Messenger,
-                storage: OrderStorage,
-            ) -> HandlerStatus:
-                messenger.send_message(
-                    chat_id=123,
-                    text="Сообщение изменено",
-                )
-                return HandlerStatus.STOP
-
-        self.dispatcher.add_handler(EditedMessageHandler())
-
-        self.dispatcher.dispatch(
-            {"edited_message": {"text": "Новое сообщение"}},
-        )
-
-        self.messenger.send_message.assert_called_once_with(
-            chat_id=123,
-            text="Сообщение изменено",
-        )
-
     def test_empty_handler_list(self) -> None:
         self.dispatcher.dispatch({"update_id": 1})
 
         self.messenger.send_message.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()
