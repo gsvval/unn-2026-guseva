@@ -1,11 +1,8 @@
-
-name: CI/CD
+name: CI/CD Async
 
 on:
-  pull_request:
-    branches: [master]
   push:
-    branches: [master, add-github-actions]
+    branches: [async-pizza-order]
 
 permissions:
   contents: read
@@ -39,10 +36,10 @@ jobs:
         run: uv run python -m unittest discover -s tests -v
 
       - name: Build Docker image
-        run: docker build -t unn-2026-guseva:latest .
+        run: docker build -t unn-2026-guseva:async .
 
   publish:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/async-pizza-order'
     needs: check
     runs-on: ubuntu-latest
     permissions:
@@ -65,4 +62,4 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/gsvval/unn-2026-guseva:latest
+          tags: ghcr.io/gsvval/unn-2026-guseva:async

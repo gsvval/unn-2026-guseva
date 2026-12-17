@@ -21,7 +21,7 @@ class Handler(ABC):
         pass
 
     @abstractmethod
-    def handle(
+    async def handle(
         self,
         update: dict[str, Any],
         state: str | None,

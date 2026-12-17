@@ -1,65 +1,90 @@
-import unittest
-from unittest.mock import Mock
-
-from bot.dispatcher import Dispatcher
 from bot.long_polling import poll_once
-from bot.messenger import Messenger
+from tests.polling_test_base import PollingTestBase
 
 
-class TestLongPolling(unittest.TestCase):
-    def setUp(self) -> None:
-        self.messenger = Mock(spec=Messenger)
-        self.dispatcher = Mock(spec=Dispatcher)
-
-    def test_no_updates(self) -> None:
+class TestLongPolling(PollingTestBase):
+    async def test_no_updates(self) -> None:
         self.messenger.get_updates.return_value = []
 
-        offset = poll_once(self.dispatcher, self.messenger, 0)
+        offset = await poll_once(
+            self.scheduler,
+            self.messenger,
+            0,
+        )
 
         self.assertEqual(offset, 0)
         self.dispatcher.dispatch.assert_not_called()
 
-    def test_one_update(self) -> None:
-        update = {
-            "update_id": 10,
-            "message": {"chat": {"id": 123}, "text": "Привет"},
-        }
+    async def test_one_update(self) -> None:
+        update = self.create_update(10, 100)
+
         self.messenger.get_updates.return_value = [update]
 
-        offset = poll_once(self.dispatcher, self.messenger, 0)
+        offset = await poll_once(
+            self.scheduler,
+            self.messenger,
+            0,
+        )
+
+        await self.scheduler.wait_all()
 
         self.assertEqual(offset, 11)
-        self.dispatcher.dispatch.assert_called_once_with(update)
+        self.dispatcher.dispatch.assert_awaited_once_with(update)
 
-    def test_multiple_updates(self) -> None:
+    async def test_multiple_updates(self) -> None:
         updates = [
-            {"update_id": 10, "message": {"text": "Первое"}},
-            {"update_id": 11, "message": {"text": "Второе"}},
+            self.create_update(10, 100),
+            self.create_update(11, 200),
         ]
+
         self.messenger.get_updates.return_value = updates
 
-        offset = poll_once(self.dispatcher, self.messenger, 0)
+        offset = await poll_once(
+            self.scheduler,
+            self.messenger,
+            0,
+        )
+
+        await self.scheduler.wait_all()
 
         self.assertEqual(offset, 12)
-        self.assertEqual(self.dispatcher.dispatch.call_count, 2)
+        self.assertEqual(
+            self.dispatcher.dispatch.await_count,
+            2,
+        )
 
-    def test_polling_parameters(self) -> None:
+    async def test_polling_parameters(self) -> None:
         self.messenger.get_updates.return_value = []
-        poll_once(self.dispatcher, self.messenger, 5)
-        self.messenger.get_updates.assert_called_once_with(
+
+        await poll_once(
+            self.scheduler,
+            self.messenger,
+            5,
+        )
+
+        self.messenger.get_updates.assert_awaited_once_with(
             offset=5,
             limit=10,
             timeout=30,
             allowed_updates=["message", "callback_query"],
         )
 
-    def test_dispatch_error_does_not_block_updates(self) -> None:
-        updates = [
-            {"update_id": 10, "message": {"text": "Первое"}},
-            {"update_id": 11, "message": {"text": "Второе"}},
-        ]
+    async def test_empty_poll_preserves_offset(self) -> None:
+        self.messenger.get_updates.return_value = []
 
-        self.messenger.get_updates.return_value = updates
+        offset = await poll_once(
+            self.scheduler,
+            self.messenger,
+            15,
+        )
+
+        self.assertEqual(offset, 15)
+
+    async def test_dispatch_error_does_not_block_updates(self) -> None:
+        self.messenger.get_updates.return_value = [
+            self.create_update(10, 100),
+            self.create_update(11, 100),
+        ]
 
         self.dispatcher.dispatch.side_effect = [
             RuntimeError("Network error"),
@@ -67,11 +92,17 @@ class TestLongPolling(unittest.TestCase):
         ]
 
         with self.assertLogs("bot.long_polling", level="ERROR"):
-            offset = poll_once(self.dispatcher, self.messenger, 0)
+            offset = await poll_once(
+                self.scheduler,
+                self.messenger,
+                0,
+            )
+
+            await self.scheduler.wait_all()
 
         self.assertEqual(offset, 12)
-        self.assertEqual(self.dispatcher.dispatch.call_count, 2)
 
-
-if __name__ == "__main__":
-    unittest.main()
+        self.assertEqual(
+            self.dispatcher.dispatch.await_count,
+            2,
+        )

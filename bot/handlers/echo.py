@@ -23,7 +23,7 @@ class EchoHandler(Handler):
 
         return isinstance(chat, dict) and isinstance(chat.get("id"), int)
 
-    def handle(
+    async def handle(
         self,
         update: dict[str, Any],
         state: str | None,
@@ -32,7 +32,7 @@ class EchoHandler(Handler):
     ) -> HandlerStatus:
         message = update["message"]
 
-        messenger.send_message(
+        await messenger.send_message(
             chat_id=message["chat"]["id"],
             text=message["text"],
         )

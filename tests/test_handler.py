@@ -7,13 +7,13 @@ from bot.messenger import Messenger
 from bot.storage.storage import OrderStorage
 
 
-class TestEchoHandler(unittest.TestCase):
+class TestEchoHandler(unittest.IsolatedAsyncioTestCase):
     def setUp(self) -> None:
         self.messenger = Mock(spec=Messenger)
         self.storage = Mock(spec=OrderStorage)
         self.handler = EchoHandler()
 
-    def test_text_message(self) -> None:
+    async def test_text_message(self) -> None:
         update = {
             "message": {
                 "chat": {"id": 123},
@@ -23,7 +23,7 @@ class TestEchoHandler(unittest.TestCase):
 
         self.assertTrue(self.handler.can_handle(update, None))
 
-        status = self.handler.handle(
+        status = await self.handler.handle(
             update,
             None,
             self.messenger,
@@ -32,7 +32,7 @@ class TestEchoHandler(unittest.TestCase):
 
         self.assertEqual(status, HandlerStatus.STOP)
 
-        self.messenger.send_message.assert_called_once_with(
+        self.messenger.send_message.assert_awaited_once_with(
             chat_id=123,
             text="Привет",
         )

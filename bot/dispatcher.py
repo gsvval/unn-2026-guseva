@@ -23,14 +23,14 @@ class Dispatcher:
     def add_handler(self, handler: Handler) -> None:
         self._handlers.append(handler)
 
-    def dispatch(self, update: dict[str, Any]) -> None:
+    async def dispatch(self, update: dict[str, Any]) -> None:
         state = self._state_resolver(update, self._storage)
 
         for handler in self._handlers:
             if not handler.can_handle(update, state):
                 continue
 
-            status = handler.handle(
+            status = await handler.handle(
                 update,
                 state,
                 self._messenger,
